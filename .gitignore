@@ -20,3 +20,4 @@ cache-guard-drift.jsonl
 # Rendered video artifacts (regenerate with video/render.py)
 video/*.mp4
 video/*.png
+video/audio/

@@ -307,13 +307,15 @@ def scene_end(t: float, dur: float) -> Image.Image:
     return img
 
 
+# Durations are chosen to fit the narration in video/voice.py; keep the two
+# lists in sync or the voice will drift out of its scene.
 SCENES = [
-    (scene_title, 4.5),
-    (scene_problem, 5.0),
-    (scene_measure, 4.5),
-    (scene_log, 5.0),
-    (scene_guarantee, 4.5),
-    (scene_end, 4.5),
+    (scene_title, 5.4),
+    (scene_problem, 6.6),
+    (scene_measure, 6.4),
+    (scene_log, 6.6),
+    (scene_guarantee, 6.0),
+    (scene_end, 5.0),
 ]
 
 
