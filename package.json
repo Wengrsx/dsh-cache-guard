@@ -38,10 +38,11 @@
     "regression.mjs",
     "replay-test.mjs",
     "invariants.mjs",
-    "drift-test.mjs"
+    "drift-test.mjs",
+    "session-test.mjs"
   ],
   "scripts": {
-    "test": "node test.mjs && node adversarial.mjs && node regression.mjs && node replay-test.mjs && node invariants.mjs && node drift-test.mjs",
+    "test": "node test.mjs && node adversarial.mjs && node regression.mjs && node replay-test.mjs && node invariants.mjs && node drift-test.mjs && node session-test.mjs",
     "replay": "node tools-replay.mjs"
   },
   "dsh": {

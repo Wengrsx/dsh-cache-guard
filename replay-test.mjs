@@ -164,5 +164,29 @@ console.log('\n同 session 内历史变短仍是矛盾')
   check('标为新版本真实缺陷', out.includes('新版本仍会产生的真实缺陷'), out)
 }
 
+console.log('\n并发交错时按会话分组比对')
+{
+  // A 的两条记录之间夹着 B 的一条；只看相邻行会漏掉这个矛盾
+  const out = run([
+    { at: 't1', session: 'aaaaaaa1', kind: 'append', chars: { system: 100, tools: 50, history: 900000 }, promptChars: 900150, usage, hitRate: 0.99, newChars: 0, invalidChars: 0 },
+    { at: 't2', session: 'bbbbbbb2', kind: 'append', chars: { system: 100, tools: 50, history: 800000 }, promptChars: 800150, usage, hitRate: 0.99, newChars: 0, invalidChars: 0 },
+    { at: 't3', session: 'aaaaaaa1', kind: 'append', chars: { system: 100, tools: 50, history: 50000 }, promptChars: 50150, usage, hitRate: 0.5, newChars: 0, invalidChars: 50000 },
+  ])
+  check('交错时仍检出矛盾', out.includes('自相矛盾的记录: 1'), out)
+}
+
+console.log('\n三个会话完全交错时各自独立比对')
+{
+  const rows = []
+  // A 长 -> B 长 -> C 长 -> A 短（矛盾）-> B 短（矛盾）
+  rows.push({ at: 't1', session: 'sessAAAA', kind: 'append', chars: { system: 100, tools: 50, history: 900000 }, promptChars: 900150, usage, hitRate: 0.99, newChars: 0, invalidChars: 0 })
+  rows.push({ at: 't2', session: 'sessBBBB', kind: 'append', chars: { system: 100, tools: 50, history: 880000 }, promptChars: 880150, usage, hitRate: 0.99, newChars: 0, invalidChars: 0 })
+  rows.push({ at: 't3', session: 'sessCCCC', kind: 'append', chars: { system: 100, tools: 50, history: 860000 }, promptChars: 860150, usage, hitRate: 0.99, newChars: 0, invalidChars: 0 })
+  rows.push({ at: 't4', session: 'sessAAAA', kind: 'append', chars: { system: 100, tools: 50, history: 50000 }, promptChars: 50150, usage, hitRate: 0.5, newChars: 0, invalidChars: 50000 })
+  rows.push({ at: 't5', session: 'sessBBBB', kind: 'append', chars: { system: 100, tools: 50, history: 60000 }, promptChars: 60150, usage, hitRate: 0.5, newChars: 0, invalidChars: 60000 })
+  const out = run(rows)
+  check('检出两条矛盾', out.includes('自相矛盾的记录: 2'), out)
+}
+
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILURE(S)`)
 process.exit(fails === 0 ? 0 : 1)

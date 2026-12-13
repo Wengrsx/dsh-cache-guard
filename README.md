@@ -140,6 +140,7 @@ node regression.mjs   # 请求形态与故障隔离
 node replay-test.mjs  # 汇总与剔除规则
 node invariants.mjs   # 守恒律与一致性
 node drift-test.mjs   # 工具漂移诊断
+node session-test.mjs # 会话指纹与并发比对
 ```
 
 `invariants.mjs` 断言的是不依赖具体用例的恒等式，改动核心逻辑后应当先跑它：

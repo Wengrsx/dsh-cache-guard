@@ -58,14 +58,36 @@ function contradictsAppend(previous, row) {
   return before > 50000 && after < before * 0.7
 }
 
+/**
+ * Group records into the sequences they were actually compared in.
+ *
+ * The plugin compares each request against the last prompt it sent in that same
+ * conversation, and concurrent conversations interleave in the log. Walking
+ * adjacent rows therefore pairs A's request with B's, misses a real contradiction
+ * whenever another conversation lands between two of A's records, and only
+ * catches the ones that happen to be neighbours.
+ *
+ * Records without a session fingerprint all fall in one bucket: an older build
+ * could not tell conversations apart, so its rows are only comparable in file
+ * order — which is exactly what that bucket preserves.
+ */
+function groupByConversation(records) {
+  const groups = new Map()
+  for (const row of records) {
+    const key = row.session ?? '(no session)'
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(row)
+  }
+  return [...groups.values()]
+}
+
 const contradictions = []
-for (let index = 1; index < rows.length; index += 1) {
-  const previous = rows[index - 1]
-  const row = rows[index]
-  // Only comparable when both rows belong to the same conversation (or neither
-  // declares one, which is the pre-session-schema case).
-  if (previous.session !== undefined && row.session !== undefined && previous.session !== row.session) continue
-  if (contradictsAppend(previous, row)) contradictions.push({ previous, row })
+for (const sequence of groupByConversation(rows)) {
+  for (let index = 1; index < sequence.length; index += 1) {
+    const previous = sequence[index - 1]
+    const row = sequence[index]
+    if (contradictsAppend(previous, row)) contradictions.push({ previous, row })
+  }
 }
 const contradictionRows = new Set(contradictions.map((item) => item.row))
 
