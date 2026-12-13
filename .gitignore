@@ -1,0 +1,14 @@
+node_modules/
+*.log
+.DS_Store
+Thumbs.db
+
+# Local diagnostics output
+cache-guard.jsonl
+cache-guard-drift.jsonl
+*.jsonl
+
+# Backups from local edits
+*.bak
+*.bak-*
+*.before-*
