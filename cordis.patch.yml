@@ -1,0 +1,12 @@
+- insert:
+    - id: cache-guard
+      name: 'dsh-cache-guard'
+      config:
+        enabled: true
+        logFile: cache-guard.jsonl
+        sessionSalt: cache-guard
+        maxLanesPerSession: 32
+        laneTtlMinutes: 120
+        toolDriftFile: cache-guard-drift.jsonl
+        toolDriftContext: 80
+        recordSessionId: true
