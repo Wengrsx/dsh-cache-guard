@@ -143,16 +143,36 @@ if (foreign.length > 0) {
 console.log('\nkind 分布:')
 console.log(`  ${'kind'.padEnd(16)} ${'条数'.padStart(6)} ${'有用量'.padStart(7)}  平均命中`)
 for (const [kind, count] of [...kinds].sort((left, right) => right[1] - left[1])) {
-  const withUsage = rows.filter((row) => kindOf(row) === kind && row.hitRate !== undefined)
+  const withUsage = rows.filter((row) => kindOf(row) === kind && row.hitRate !== undefined && row.cacheDataMissing !== true)
   const avg = withUsage.length === 0
     ? 'n/a'
     : `${((withUsage.reduce((total, row) => total + row.hitRate, 0) / withUsage.length) * 100).toFixed(2)}%`
   console.log(`  ${String(kind).padEnd(16)} ${String(count).padStart(6)} ${String(withUsage.length).padStart(7)}  ${avg}`)
 }
 
+// Requests the provider served without cache accounting. Their hitRate reads 0
+// because the counter is absent, not because the prefix was rebuilt; averaging
+// them in would blame a healthy prefix for a routing decision.
+const noCacheData = rows.filter((row) => row.cacheDataMissing === true)
+if (noCacheData.length > 0) {
+  const spent = noCacheData.reduce((total, row) => total + (row.usage?.inputTokens ?? 0), 0)
+  console.log(`\n⚠ 无缓存计费数据: ${noCacheData.length} 条（provider 报了用量但没有 cacheReadTokens）`)
+  console.log(`  消耗 ${spent.toLocaleString()} tok，全部按未缓存计费。`)
+  console.log('  典型原因：负载均衡把请求路由到了不开缓存的实例，或免费档不计缓存。')
+  const byModel = new Map()
+  for (const row of noCacheData) {
+    const k = `${row.provider}/${row.model}`
+    byModel.set(k, (byModel.get(k) ?? 0) + 1)
+  }
+  for (const [k, n] of [...byModel].sort((l, r) => r[1] - l[1])) {
+    console.log(`    ${k}: ${n} 条`)
+  }
+  console.log('  这些行不计入命中率平均，也不计入浪费合计——前缀本身没有被打破。')
+}
+
 console.log('\n各类是否自洽（低命中应集中在 rewrite/system，高命中应在 append/same）:')
 for (const kind of kinds.keys()) {
-  const withUsage = rows.filter((row) => kindOf(row) === kind && row.hitRate !== undefined)
+  const withUsage = rows.filter((row) => kindOf(row) === kind && row.hitRate !== undefined && row.cacheDataMissing !== true)
   if (withUsage.length === 0) {
     console.log(`  ${kind.padEnd(14)} 无用量样本`)
     continue
@@ -162,7 +182,7 @@ for (const kind of kinds.keys()) {
   console.log(`  ${kind.padEnd(14)} n=${String(withUsage.length).padStart(4)}  平均 ${avg.toFixed(1)}%  低于80%的 ${low} 条 (${((low / withUsage.length) * 100).toFixed(1)}%)`)
 }
 
-const suspicious = rows.filter((row) => kindOf(row) === 'append' && row.hitRate !== undefined && row.hitRate < 0.5)
+const suspicious = rows.filter((row) => kindOf(row) === 'append' && row.hitRate !== undefined && row.hitRate < 0.5 && row.cacheDataMissing !== true)
 console.log(`\nappend 但命中率<50% 的异常条数: ${suspicious.length}`)
 for (const row of suspicious.slice(0, 5)) {
   console.log(`  ${row.at} ${row.model} hit=${(row.hitRate * 100).toFixed(1)}% reuse=${row.reuseChars} invalid=${row.invalidChars} prompt=${row.promptChars}`)

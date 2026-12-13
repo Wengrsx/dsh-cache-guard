@@ -340,6 +340,14 @@ function metricsOf(usage, promptChars) {
   // prompt. Deriving a ratio from it would report a hit rate above 100% or NaN.
   const valid = Number.isFinite(read) && Number.isFinite(uncached) && read >= 0 && uncached >= 0
   const billedInput = valid ? read + uncached : 0
+  // A provider that served real tokens but did not report a cache counter is a
+  // different story from a genuine miss: load-balanced free tiers route some
+  // requests to instances without cache accounting, and reading that as 0% hit
+  // rate would blame a healthy prefix. Missing field with real spend is the
+  // signature, so it is surfaced separately instead of being averaged in.
+  const cacheDataMissing = valid
+    && !('cacheReadTokens' in (usage ?? {}))
+    && uncached > 0
   // A real tokenizer lands near 1-10 characters per token. Anything outside
   // that band means the counters and the prompt do not describe each other
   // (a truncated stream, a proxied provider), so the ratio is not usable.
@@ -349,6 +357,7 @@ function metricsOf(usage, promptChars) {
     hitRate: billedInput > 0 ? read / billedInput : undefined,
     uncachedInputTokens: billedInput > 0 ? uncached : undefined,
     charsPerToken,
+    cacheDataMissing,
   }
 }
 
@@ -552,6 +561,7 @@ export function apply(ctx, config) {
               const metrics = metricsOf(usage, promptChars)
               record.hitRate = metrics.hitRate
               record.uncachedInputTokens = metrics.uncachedInputTokens
+              record.cacheDataMissing = metrics.cacheDataMissing
               record.estInvalidTokens = tokensFor(delta.invalidChars, metrics.charsPerToken)
               record.estNewTokens = tokensFor(delta.newChars, metrics.charsPerToken)
             }

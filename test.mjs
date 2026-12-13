@@ -307,5 +307,37 @@ h7.ctx.handlers['session/end']({ id: 's9' })
 const afterEnd = await record(h7, request({ sessionId: 's9' }), chunks)
 check('state cleared on session end', afterEnd.kind === 'first', afterEnd.kind)
 
+console.log('\nno-cache-data 检测')
+{
+  // 服务商用了真实 token 却没报 cacheReadTokens：这是路由到了无缓存计费的
+  // 实例，不是缓存被打破。必须单独标记，不能混进 0% 平均。
+  const h = makeCtx()
+  apply(h.ctx, CONFIG)
+  async function* noField() { yield { type: 'usage', usage: { inputTokens: 40000, outputTokens: 50 } } }
+  for await (const _ of h.ctx.handlers['llm/stream'](request([{ role: 'user', content: 'u' }]), noField)) { /* drain */ }
+  const rows = readLog()
+  const r = rows.at(-1)
+  check('标记 cacheDataMissing', r.cacheDataMissing === true, r.cacheDataMissing)
+  check('hitRate 为 0 但有标记', r.hitRate === 0 && r.cacheDataMissing === true, r)
+}
+{
+  const h = makeCtx()
+  apply(h.ctx, CONFIG)
+  // 报了 cacheReadTokens 的正常流量不带标记
+  async function* withField() { yield { type: 'usage', usage: { inputTokens: 100, outputTokens: 20, cacheReadTokens: 900 } } }
+  for await (const _ of h.ctx.handlers['llm/stream'](request([{ role: 'user', content: 'u' }]), withField)) { /* drain */ }
+  const r = readLog().at(-1)
+  check('正常流量无标记', r.cacheDataMissing === false, r.cacheDataMissing)
+}
+{
+  const h = makeCtx()
+  apply(h.ctx, CONFIG)
+  // 零用量（探测请求）不标记
+  async function* zero() { yield { type: 'usage', usage: { inputTokens: 0, outputTokens: 0 } } }
+  for await (const _ of h.ctx.handlers['llm/stream'](request([{ role: 'user', content: 'u' }]), zero)) { /* drain */ }
+  const r = readLog().at(-1)
+  check('零用量不标记', r.cacheDataMissing === false, r.cacheDataMissing)
+}
+
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURE(S)`)
 process.exit(failures === 0 ? 0 : 1)
