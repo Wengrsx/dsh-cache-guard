@@ -12,3 +12,7 @@ cache-guard-drift.jsonl
 *.bak
 *.bak-*
 *.before-*
+
+# Release scratch
+.release-notes-*.md
+*.zip
