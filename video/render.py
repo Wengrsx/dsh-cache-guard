@@ -86,6 +86,38 @@ def center_text(d, y, text, f, fill, alpha=1.0):
     d.text(((W - w) / 2, y), text, font=f, fill=fill)
 
 
+def subtitle(img: Image.Image, text: str, t: float, start: float, y: int = 1000) -> Image.Image:
+    """Reveal a narration line as an on-screen subtitle.
+
+    The voice track was dropped because this machine has no usable Chinese male
+    voice, so each line has to be readable on its own. The plate is composited
+    through an RGBA layer: ImageDraw drops alpha on an RGB canvas and would paint
+    it solid, hiding the text behind an opaque rectangle.
+    """
+    alpha = ease_out((t - start) / 0.6) if t >= start else 0.0
+    if alpha <= 0:
+        return img
+    f = font(34)
+    w = ImageDraw.Draw(img).textlength(text, font=f)
+    pad_x, pad_y = 30, 14
+    x0 = (W - w) / 2 - pad_x
+    x1 = (W + w) / 2 + pad_x
+
+    plate = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    pd = ImageDraw.Draw(plate)
+    pd.rounded_rectangle(
+        [x0, y - pad_y, x1, y + 54], radius=12,
+        fill=(4, 12, 21, int(232 * alpha)),
+        outline=(79, 209, 197, int(70 * alpha)),
+        width=1,
+    )
+    out = Image.alpha_composite(img.convert("RGBA"), plate).convert("RGB")
+    ImageDraw.Draw(out).text(
+        ((W - w) / 2, y), text, font=f, fill=lerp(BG_BOTTOM, INK, alpha)
+    )
+    return out
+
+
 def scene_title(t: float, dur: float) -> Image.Image:
     img = backdrop()
     d = ImageDraw.Draw(img)
@@ -158,7 +190,7 @@ def scene_problem(t: float, dur: float) -> Image.Image:
 
     tail = fade_in(t, 2.4, 0.8)
     if tail > 0:
-        center_text(d, 800, "tools 在 prompt 里比 system 更靠前 —— 它一变，后面全部作废",
+        center_text(d, 740, "tools 在 prompt 里比 system 更靠前 —— 它一变，后面全部作废",
                     font(34), lerp(BG_BOTTOM, INK, tail * 0.92))
     return img
 
@@ -218,8 +250,8 @@ def scene_measure(t: float, dur: float) -> Image.Image:
 
     idn = fade_in(t, 2.3, 0.8)
     if idn > 0:
-        center_text(d, 830, "reuse + invalid + new  =  promptChars", font(40), lerp(BG_BOTTOM, INK, idn))
-        center_text(d, 900, "只有 invalid 是浪费", font(34), lerp(BG_BOTTOM, GOLD, idn))
+        center_text(d, 770, "reuse + invalid + new  =  promptChars", font(40), lerp(BG_BOTTOM, INK, idn))
+        center_text(d, 840, "只有 invalid 是浪费", font(34), lerp(BG_BOTTOM, GOLD, idn))
     return img
 
 
@@ -283,7 +315,7 @@ def scene_guarantee(t: float, dur: float) -> Image.Image:
 
     foot = fade_in(t, 2.3, 0.8)
     if foot > 0:
-        center_text(d, 880, "开启与关闭诊断，next() 收到的字节完全相同",
+        center_text(d, 820, "开启与关闭诊断，next() 收到的字节完全相同",
                     font(30), lerp(BG_BOTTOM, INK, foot * 0.8))
     return img
 
@@ -307,20 +339,19 @@ def scene_end(t: float, dur: float) -> Image.Image:
     return img
 
 
-# Durations are chosen to fit the narration in video/voice.py; keep the two
-# lists in sync or the voice will drift out of its scene.
+# Durations match the narration timing; subtitles appear partway into each scene.
 SCENES = [
-    (scene_title, 5.4),
-    (scene_problem, 6.6),
-    (scene_measure, 6.4),
-    (scene_log, 6.6),
-    (scene_guarantee, 6.0),
-    (scene_end, 5.0),
+    (scene_title, 5.4, "缓存命中率上不去，钱花在哪了？"),
+    (scene_problem, 6.6, "工具 schema 改几百字符，命中率掉到 9.2%"),
+    (scene_measure, 6.4, "能复用的、被打破的、本来就没缓存的，是三回事"),
+    (scene_log, 6.6, "每条请求一行日志，浪费多少 token 一目了然"),
+    (scene_guarantee, 6.0, "它只观察，不改写。出错就退化成透传"),
+    (scene_end, 5.0, "别再猜钱花在哪儿了"),
 ]
 
 
 def main(out: Path) -> None:
-    total = sum(d for _, d in SCENES)
+    total = sum(d for _, d, _ in SCENES)
     frames = int(total * FPS)
     print(f"总时长 {total}s, {frames} 帧")
 
@@ -339,11 +370,13 @@ def main(out: Path) -> None:
     # A short dip to black between scenes keeps cuts from feeling abrupt.
     fade = 0.28
 
-    for index, (fn, dur) in enumerate(SCENES):
+    for index, (fn, dur, line) in enumerate(SCENES):
         count = int(dur * FPS)
         for i in range(count):
             t = i / FPS
             frame = fn(t, dur)
+            # Subtitles hold for most of the scene, leaving the tail clean.
+            frame = subtitle(frame, line, t, start=0.9)
             # Fade from black at the start and to black at the end of each scene.
             edge = min(t, dur - t)
             if edge < fade:
