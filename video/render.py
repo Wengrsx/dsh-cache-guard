@@ -86,13 +86,16 @@ def center_text(d, y, text, f, fill, alpha=1.0):
     d.text(((W - w) / 2, y), text, font=f, fill=fill)
 
 
-def subtitle(img: Image.Image, text: str, t: float, start: float, y: int = 1000) -> Image.Image:
+def subtitle(img: Image.Image, text: str, t: float, start: float, y: int = 944) -> Image.Image:
     """Reveal a narration line as an on-screen subtitle.
 
     The voice track was dropped because this machine has no usable Chinese male
     voice, so each line has to be readable on its own. The plate is composited
     through an RGBA layer: ImageDraw drops alpha on an RGB canvas and would paint
     it solid, hiding the text behind an opaque rectangle.
+
+    `y` sits above the bottom edge on purpose — a player's progress bar and
+    danmaku layer cover roughly the last 60 px, which would clip the line.
     """
     alpha = ease_out((t - start) / 0.6) if t >= start else 0.0
     if alpha <= 0:
