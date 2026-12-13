@@ -1,0 +1,55 @@
+{
+  "name": "dsh-cache-guard",
+  "version": "1.0.0",
+  "description": "Diagnose why a DeepSeek request missed the prefix cache, without altering the request. Observation only: request bytes, stream chunks and model-visible content stay untouched.",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "dsh-bundle",
+    "deepseek",
+    "cordis",
+    "prefix-cache",
+    "kv-cache",
+    "cache",
+    "token",
+    "observability",
+    "diagnostics"
+  ],
+  "license": "MIT",
+  "author": "",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "README.md",
+    "LICENSE",
+    "test.mjs",
+    "tools-replay.mjs",
+    "adversarial.mjs",
+    "regression.mjs",
+    "replay-test.mjs",
+    "invariants.mjs",
+    "drift-test.mjs"
+  ],
+  "scripts": {
+    "test": "node test.mjs && node adversarial.mjs && node regression.mjs && node replay-test.mjs && node invariants.mjs && node drift-test.mjs",
+    "replay": "node tools-replay.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
