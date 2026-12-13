@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Cache guard",
+    "description": "Shows why a DeepSeek prefix cache missed: appends are separated from rewrites and the discarded prefix is estimated in tokens, with hit rate taken from the provider's reported usage. Observation only: request bytes are unchanged, no tool is registered, and no prompt is edited, so it neither lowers cache reuse nor changes model behavior.",
+    "detail": "docs/DETAIL.md"
+  }
+}
