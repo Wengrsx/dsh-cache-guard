@@ -16,3 +16,7 @@ cache-guard-drift.jsonl
 # Release scratch
 .release-notes-*.md
 *.zip
+
+# Rendered video artifacts (regenerate with video/render.py)
+video/*.mp4
+video/*.png
