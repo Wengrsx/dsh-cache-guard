@@ -343,10 +343,12 @@ function metricsOf(usage, promptChars) {
   // A provider that served real tokens but did not report a cache counter is a
   // different story from a genuine miss: load-balanced free tiers route some
   // requests to instances without cache accounting, and reading that as 0% hit
-  // rate would blame a healthy prefix. Missing field with real spend is the
-  // signature, so it is surfaced separately instead of being averaged in.
+  // rate would blame a healthy prefix. A present-but-null counter (or one set
+  // to undefined) means the same thing as an absent field — the provider did
+  // not fill it in — so validity is judged by the value, not by `in`.
+  const hasCounter = usage != null && usage.cacheReadTokens != null
   const cacheDataMissing = valid
-    && !('cacheReadTokens' in (usage ?? {}))
+    && !hasCounter
     && uncached > 0
   // A real tokenizer lands near 1-10 characters per token. Anything outside
   // that band means the counters and the prompt do not describe each other

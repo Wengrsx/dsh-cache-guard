@@ -323,6 +323,32 @@ console.log('\nno-cache-data 检测')
 {
   const h = makeCtx()
   apply(h.ctx, CONFIG)
+  // cacheReadTokens 字段存在但值为 null：与缺失字段同义，不能当成真实的 0% 命中
+  async function* nullField() { yield { type: 'usage', usage: { inputTokens: 40000, outputTokens: 50, cacheReadTokens: null } } }
+  for await (const _ of h.ctx.handlers['llm/stream'](request([{ role: 'user', content: 'u' }]), nullField)) { /* drain */ }
+  const r = readLog().at(-1)
+  check('null 字段标记 cacheDataMissing', r.cacheDataMissing === true, r.cacheDataMissing)
+}
+{
+  const h = makeCtx()
+  apply(h.ctx, CONFIG)
+  async function* undefField() { yield { type: 'usage', usage: { inputTokens: 40000, outputTokens: 50, cacheReadTokens: undefined } } }
+  for await (const _ of h.ctx.handlers['llm/stream'](request([{ role: 'user', content: 'u' }]), undefField)) { /* drain */ }
+  const r = readLog().at(-1)
+  check('undefined 字段标记 cacheDataMissing', r.cacheDataMissing === true, r.cacheDataMissing)
+}
+{
+  const h = makeCtx()
+  apply(h.ctx, CONFIG)
+  // 真实的 0 命中（字段存在且值为 0）是缓存真没命中，不能误标为 missing
+  async function* realZero() { yield { type: 'usage', usage: { inputTokens: 100, outputTokens: 20, cacheReadTokens: 0 } } }
+  for await (const _ of h.ctx.handlers['llm/stream'](request([{ role: 'user', content: 'u' }]), realZero)) { /* drain */ }
+  const r = readLog().at(-1)
+  check('真实 0 命中不标 missing', r.cacheDataMissing === false, r.cacheDataMissing)
+}
+{
+  const h = makeCtx()
+  apply(h.ctx, CONFIG)
   // 报了 cacheReadTokens 的正常流量不带标记
   async function* withField() { yield { type: 'usage', usage: { inputTokens: 100, outputTokens: 20, cacheReadTokens: 900 } } }
   for await (const _ of h.ctx.handlers['llm/stream'](request([{ role: 'user', content: 'u' }]), withField)) { /* drain */ }
