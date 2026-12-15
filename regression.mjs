@@ -79,8 +79,14 @@ console.log('tools 指纹')
 {
   const h = harness()
   await send(h, req([S('S')], { tools: [{ name: 'b', parameters: { x: 1, y: 2 } }, { name: 'a', parameters: {} }] }))
-  const [r] = await send(h, req([S('S')], { tools: [{ name: 'a', parameters: {} }, { name: 'b', parameters: { y: 2, x: 1 } }] }))
-  check('工具顺序与键序无关', r.kind === 'same', r.kind)
+  const [r] = await send(h, req([S('S')], { tools: [{ name: 'b', parameters: { y: 2, x: 1 } }, { name: 'a', parameters: {} }] }))
+  check('对象键序无关', r.kind === 'same', r.kind)
+}
+{
+  const h = harness()
+  await send(h, req([S('S')], { tools: [{ name: 'b', parameters: {} }, { name: 'a', parameters: {} }] }))
+  const [r] = await send(h, req([S('S')], { tools: [{ name: 'a', parameters: {} }, { name: 'b', parameters: {} }] }))
+  check('工具顺序变化被识别', r.kind === 'tools', r.kind)
 }
 
 console.log('序列化健壮性')
@@ -231,6 +237,40 @@ console.log('隐私')
   check('不含 system 原文', !raw.includes('SECRET-SYSTEM'), false)
   check('不含 user 原文', !raw.includes('SECRET-USER'), false)
   check('不含工具描述原文', !raw.includes('SECRET-TOOL'), false)
+}
+
+console.log('指纹覆盖 wire 字节（本轮修复的三个漏检）')
+{
+  const h = harness()
+  // options.system 与 messages[0] 同时给出时，适配器用 \n\n 拼接，改后者必须被发现
+  await send(h, req([S('MSG-A'), { role: 'user', content: 'hi' }], { system: 'OUTER' }))
+  const [r] = await send(h, req([S('MSG-B'), { role: 'user', content: 'hi' }], { system: 'OUTER' }))
+  check('双 system 源改 messages[0] 被识别', r.kind === 'system', r.kind)
+}
+{
+  const h = harness()
+  // tool 消息的 isError 线上序列化为 is_error，翻转它改变 wire 字节
+  await send(h, req([S('S'), { role: 'tool', content: 'out', toolCallId: 'c1' }]))
+  const [r] = await send(h, req([S('S'), { role: 'tool', content: 'out', toolCallId: 'c1', isError: true }]))
+  check('isError 翻转被识别', r.kind === 'rewrite', r.kind)
+}
+{
+  const h = harness()
+  // assistant reasonings 的签名来自 source.replayState，会进入 thinking block
+  const msg = (sig) => ({
+    role: 'assistant',
+    content: [{ type: 'text', text: 'ok' }, { type: 'reasoning', text: 'R' }],
+    source: {
+      kind: 'model', model: 'm',
+      replayState: {
+        response: { kind: 'deepseek-messages', version: 1, model: 'm' },
+        blocks: [{ type: 'text' }, { type: 'reasoning', signature: sig }],
+      },
+    },
+  })
+  await send(h, req([S('S'), msg('SIG1')]))
+  const [r] = await send(h, req([S('S'), msg('SIG2')]))
+  check('replayState 签名变化被识别', r.kind === 'rewrite', r.kind)
 }
 
 console.log(fails === 0 ? '\nALL PASS' : `\n${fails} FAILURE(S)`)

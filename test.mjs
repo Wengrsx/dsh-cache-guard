@@ -132,10 +132,18 @@ check('cold start emits no token estimate', coldRecord.estInvalidTokens === unde
 check('cold start still reports real hit rate', coldRecord.hitRate === 0.9, coldRecord.hitRate)
 
 console.log('append vs rewrite')
-// Tool order and object key order must not count as a cache break.
-const reordered = request({ tools: [{ name: 'a', parameters: {} }, { name: 'b', parameters: { a: 2, b: 1 } }] })
+// Object key order must not count as a cache break. Tool order DOES count: the
+// adapter serialises the array in order, so reordering changes the prompt bytes.
+const rekeyed = request({ tools: [{ name: 'b', parameters: { a: 2, b: 1 } }, { name: 'a', parameters: {} }] })
+await drive(h, rekeyed, chunks)
+check('reordered keys still hit', h.logs.at(-1).includes('divergeAt=none'), h.logs.at(-1))
+
+const reordered = request({ tools: [{ name: 'a', parameters: {} }, { name: 'b', parameters: { b: 1, a: 2 } }] })
 await drive(h, reordered, chunks)
-check('reordered tools still hit', h.logs.at(-1).includes('divergeAt=none'), h.logs.at(-1))
+check('reordered tools breaks the prefix', h.logs.at(-1).includes('divergeAt=1'), h.logs.at(-1))
+
+// Restore the original order so the following append cases compare against it.
+await drive(h, request(), chunks)
 
 const appended = request({
   messages: [

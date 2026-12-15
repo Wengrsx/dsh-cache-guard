@@ -183,6 +183,11 @@ function textOf(message) {
  * `content: 'hi'` and `content: [{ type: 'text', text: 'hi' }]` reach the model
  * as the same tokens, so they must fingerprint identically; otherwise a caller
  * that switches representation looks like a cache break that never happened.
+ *
+ * `isError` and the assistant's replay state are included because both reach
+ * the wire: the DeepSeek adapter serialises `isError` as `is_error`, and turns
+ * a reasoning block's signature from `source.replayState` into the `signature`
+ * field of the thinking block. Changing either changes the prompt bytes.
  */
 function stableStringifyMessage(message) {
   return canonicalJson({
@@ -190,6 +195,8 @@ function stableStringifyMessage(message) {
     text: textOf(message),
     toolCallId: message?.toolCallId,
     toolCalls: message?.toolCalls,
+    isError: message?.isError,
+    replayState: message?.source?.replayState,
   })
 }
 
@@ -201,23 +208,25 @@ function digest(value, config) {
 function prefixOf(options, config) {
   const messages = Array.isArray(options.messages) ? options.messages : []
   const leading = messages.length > 0 && messages[0]?.role === 'system' ? messages[0] : undefined
-  const systemText = typeof options.system === 'string'
-    ? options.system
-    : leading === undefined
-      ? ''
-      : textOf(leading)
+  // The DeepSeek adapter joins both sources with a blank line:
+  // `[options.system, historySystem].filter(Boolean).join('\n\n')`. Fingerprint
+  // the joined text so an edit to either one — including a change to the
+  // leading system message while `options.system` is also present — counts.
+  const outerSystem = typeof options.system === 'string' ? options.system : ''
+  const innerSystem = leading === undefined ? '' : textOf(leading)
+  const systemText = [outerSystem, innerSystem].filter(Boolean).join('\n\n')
 
-  // Tool schema field names differ between providers and call sites
-  // (`parameters`, `inputSchema`, `input_schema`), so fingerprint the whole tool
-  // object minus its name. Reading one field would silently miss every schema
-  // change on providers that use another.
+  // Tool schemas are serialised in array order, and the harness itself compares
+  // them in order (`headerEquals` does an index-wise comparison). Reordering
+  // tools therefore changes the prompt bytes and can break the cache, so the
+  // order is part of the fingerprint. Only object keys are sorted, by
+  // canonicalJson.
   const toolEntries = (Array.isArray(options.tools) ? options.tools : [])
     .map((tool) => ({
       name: typeof tool?.name === 'string' ? tool.name : '',
       text: canonicalJson(tool),
       chars: canonicalJson(tool).length,
     }))
-    .sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0))
 
   const toolsText = toolEntries
     .map((entry) => `${entry.name}\u0000${entry.text}`)

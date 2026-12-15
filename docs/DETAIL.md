@@ -145,7 +145,14 @@ DeepSeek 的缓存按**前缀精确匹配**，以 64 token 为落盘粒度。服
 |---|---|
 | `content: 'hi'` | 等价 |
 | `content: [{ type: 'text', text: 'hi' }]` | 等价 |
-| `{ role: 'system', content: '...' }` 与 `options.system = '...'` | 等价 |
+| `{ role: 'system', content: '...' }` | 等价 |
+| `options.system = '...'` | 等价 |
+
+当两个 system 来源同时存在时，适配器把它们用空行拼起来发给服务商——所以指纹算的是拼接后的文本。改其中任何一个都会被发现。
+
+**工具顺序是字节的一部分，不能归一化。** 适配器按数组顺序序列化 schema，harness 自己的 `headerEquals` 也逐位比较。早期版本按名字排序后再算指纹，于是「工具换个顺序」被判成 `same`——实际 prompt 已经变了。对象**键**的排序是安全的（`canonicalJson` 做这件事），数组**顺序**不是。
+
+同样会进 fingerprint 的还有 `isError`（线上序列化为 `is_error`）和 assistant 的 `source.replayState`（reasoning block 的签名从那里来）。漏掉任何一个都会把真实的 wire 变化报成 `same`。
 
 反过来，**非 text 块的内容也必须进指纹**。早期版本只记录块类型，于是 `[{type:'image', url:'a.png'}]` 换成 `b.png` 被判成 `same`——图换了，缓存当然全灭，报告却说没事。现在整块参与指纹。
 
@@ -226,7 +233,7 @@ lane 在**流结束时**更新，不在请求发起时。否则两个背靠背�
 
 只保留**首个与末个差异位置附近**的窗口，不是整份 schema。`toolDriftContext` 控制窗口大小。主日志的隐私约束不变。
 
-判断依据：工具名、变化类型（`added` / `removed` / `modified`）、长度变化、以及那段可读的 diff 窗口。工具顺序与对象键序都做了归一化，不会误报。
+判断依据：工具名、变化类型（`added` / `removed` / `modified`）、长度变化、以及那段可读的 diff 窗口。工具**顺序**会改变 wire 字节，因此不再是「不会误报」的归一化对象；对象键序仍然归一化。
 
 ### 空工具列表不算基线
 
