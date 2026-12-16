@@ -144,12 +144,12 @@ console.log('生命周期')
   const h = harness()
   async function* endDuring() {
     yield { type: 'text', text: 'a' }
-    h.ctx.handlers['session/end']({ id: 's' })
+    h.ctx.handlers['session/disposed']({ id: 's' })
     yield { type: 'usage', usage: USAGE }
   }
   let err
   try { await send(h, req([U('u')]), () => endDuring()) } catch (e) { err = e }
-  check('流进行中结束会话不抛错', err === undefined, err?.message)
+  check('流进行中销毁会话不抛错', err === undefined, err?.message)
   check('记录仍落盘', h.read().length === 1, h.read().length)
   check('用量仍被捕获', h.read()[0]?.hitRate === 0.9, h.read()[0]?.hitRate)
 }

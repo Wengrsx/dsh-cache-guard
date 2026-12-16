@@ -94,7 +94,8 @@ const contradictionRows = new Set(contradictions.map((item) => item.row))
 function billedInputOf(row) {
   const read = Number(row.usage?.cacheReadTokens ?? 0)
   const uncached = Number(row.usage?.inputTokens ?? 0)
-  return read + uncached
+  const write = Number(row.usage?.cacheWriteTokens ?? 0)
+  return read + uncached + write
 }
 
 /**

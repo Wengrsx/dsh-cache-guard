@@ -130,6 +130,7 @@ node tools-replay.mjs "$DSH_HOME/cache-guard.jsonl"
 - 非文本块（图片、文件）按序列化后的 JSON 计算字符数，与真实视觉 token 不成比例，方向是高估字符、低估浪费比例
 - 从 `[A]` 变成 `[A, B, C]` 与「在 A 后插入 B」在纯前缀视角下不可区分，按追加处理
 - usage 字段名与当前 provider 不匹配时，`hitRate` 为 `undefined`。这是有意的静默
+- 会话销毁事件：宿主 `dsh-session` 发出的是 `session/disposed`（`dsh-session/lib/index.js` 的 `emitDisposed`），`session/end` 在任何宿主包里都没有 emit。插件监听 `session/disposed`，并保留 `session/end` 作为兼容监听
 
 ## 测试
 

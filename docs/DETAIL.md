@@ -51,11 +51,11 @@ DeepSeek 的缓存按**前缀精确匹配**，以 64 token 为落盘粒度。服
 | `chars` | 各段字符数 |
 | `promptChars` | 本次请求总字符量 |
 | `usage` | 服务商上报的原始用量 |
-| `hitRate` | `cacheReadTokens / (cacheReadTokens + inputTokens)` |
+| `hitRate` | `cacheReadTokens / (cacheReadTokens + inputTokens + cacheWriteTokens)` |
 | `estInvalidTokens` | 真浪费折算成 token |
 | `estNewTokens` | 新增开销折算成 token |
 
-`hitRate` 的语义依据 `TokenUsage`：三个输入计数互斥，`inputTokens` 只含未缓存输入，所以分母是二者之和。实测 `totalTokens = inputTokens + outputTokens + cacheReadTokens`，可用于校验。
+`hitRate` 的语义依据 `TokenUsage`：三个输入计数互斥，`inputTokens` 只含未缓存输入，`cacheWriteTokens` 是本次新写入缓存的输入，所以分母是三者之和。实测 `totalTokens = inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens`，可用于校验。
 
 `estInvalidTokens` 的计算是**除法**：`invalidChars ÷ (promptChars ÷ billedInput)`。字符换 token 必须除以比率，乘上去会放大约 `比率²` 倍——曾经实测到 37 万字符的请求被报成 147 万 token，正是这个量纲错误。
 

@@ -338,17 +338,20 @@ function usageOf(chunk) {
 /**
  * DeepSeek reports the three input counters as disjoint parts of one prompt:
  * `inputTokens` counts only the uncached remainder, and `totalTokens` equals
- * `inputTokens + outputTokens + cacheReadTokens` on observed traffic. So the
- * pair sums to the whole prompt, and dividing prompt characters by it gives
- * this request's own characters-per-token ratio.
+ * `inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens` on observed
+ * traffic. So the sum of all three input counters is the whole prompt, and
+ * dividing prompt characters by it gives this request's own
+ * characters-per-token ratio.
  */
 function metricsOf(usage, promptChars) {
   const read = Number(usage?.cacheReadTokens ?? 0)
   const uncached = Number(usage?.inputTokens ?? 0)
+  const write = Number(usage?.cacheWriteTokens ?? 0)
   // A negative or NaN counter means the usage block is not describing a real
   // prompt. Deriving a ratio from it would report a hit rate above 100% or NaN.
-  const valid = Number.isFinite(read) && Number.isFinite(uncached) && read >= 0 && uncached >= 0
-  const billedInput = valid ? read + uncached : 0
+  const valid = Number.isFinite(read) && Number.isFinite(uncached) && Number.isFinite(write)
+    && read >= 0 && uncached >= 0 && write >= 0
+  const billedInput = valid ? read + uncached + write : 0
   // A provider that served real tokens but did not report a cache counter is a
   // different story from a genuine miss: load-balanced free tiers route some
   // requests to instances without cache accounting, and reading that as 0% hit
@@ -434,8 +437,9 @@ function rememberLane(bySession, prefix, config, now) {
 }
 
 /**
- * Drop session lane sets that have gone idle. A process can serve sessions that
- * never emit `session/end`, so idle expiry is what keeps this map bounded.
+ * Drop session lane sets that have gone idle. A session may outlive its
+ * `session/disposed` announcement (a process can serve sessions that were never
+ * announced), so idle expiry is what keeps this map bounded.
  * Scanning every session on every request would cost more than it saves, so the
  * sweep runs at most once per TTL.
  */
@@ -584,7 +588,7 @@ export function apply(ctx, config) {
           try {
             // The session may have ended while this stream was still running, in
             // which case its lane map is already gone and there is nothing to
-            // remember. Re-creating it would leak a map no `session/end` clears.
+            // remember. Re-creating it would leak a map nothing clears.
             const bySession = lanes.get(sessionKey)
             if (bySession !== undefined) rememberLane(bySession, prefix, settings, Date.now())
             appendRecord(logFile, record, ctx.logger)
@@ -601,13 +605,19 @@ export function apply(ctx, config) {
       })()
     })
 
-    const disposeSession = ctx.on('session/end', (session) => {
+    // The host announces session teardown as `session/disposed` (dsh-session's
+    // emitDisposed). `session/end` was never emitted by any harness package, so
+    // listening to it left lane state alive until TTL expiry.
+    const dropSession = (session) => {
       lanes.delete(String(session?.id ?? 'anonymous'))
-    })
+    }
+    const disposeSession = ctx.on('session/disposed', dropSession)
+    const disposeLegacySession = ctx.on('session/end', dropSession)
 
     return () => {
       disposeStream?.()
       disposeSession?.()
+      disposeLegacySession?.()
     }
   })
 }

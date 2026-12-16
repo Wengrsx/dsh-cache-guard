@@ -306,14 +306,33 @@ const survived = await drive(h6, request(), chunks)
 check('request still streams', survived.length === 3, survived.length)
 check('failure reported not thrown', h6.logs.some((line) => line.includes('log write failed')), h6.logs)
 
-console.log('session end drops state')
+console.log('session disposed drops state')
 const h7 = makeCtx()
 apply(h7.ctx, CONFIG)
 const fresh = await record(h7, request({ sessionId: 's9' }), chunks)
 check('new session starts at first', fresh.kind === 'first', fresh.kind)
-h7.ctx.handlers['session/end']({ id: 's9' })
+h7.ctx.handlers['session/disposed']({ id: 's9' })
 const afterEnd = await record(h7, request({ sessionId: 's9' }), chunks)
-check('state cleared on session end', afterEnd.kind === 'first', afterEnd.kind)
+check('state cleared on session disposal', afterEnd.kind === 'first', afterEnd.kind)
+// The harness event is session/disposed; the old session/end name is kept as a
+// compatibility listener so a host that does emit it still clears the state.
+h7.ctx.handlers['session/end']({ id: 's9' })
+const afterLegacyEnd = await record(h7, request({ sessionId: 's9' }), chunks)
+check('legacy session/end still clears state', afterLegacyEnd.kind === 'first', afterLegacyEnd.kind)
+
+console.log('\ncacheWriteTokens counts in the hit-rate denominator')
+{
+  const h = makeCtx()
+  apply(h.ctx, CONFIG)
+  // The three input counters are disjoint parts of one prompt, so a cache
+  // write is neither a hit nor an uncached read; dividing by read+uncached
+  // alone would report 800/900 instead of 800/1000.
+  async function* withWrite() { yield { type: 'usage', usage: { inputTokens: 100, outputTokens: 5, cacheReadTokens: 800, cacheWriteTokens: 100 } } }
+  for await (const _ of h.ctx.handlers['llm/stream'](request({ sessionId: 'cw' }), withWrite)) { /* drain */ }
+  const r = readLog().at(-1)
+  check('cacheWrite in denominator', Math.abs(r.hitRate - 0.8) < 1e-12, r.hitRate)
+  check('uncachedInputTokens stays the uncached part', r.uncachedInputTokens === 100, r.uncachedInputTokens)
+}
 
 console.log('\nno-cache-data 检测')
 {
