@@ -131,6 +131,23 @@ check('cold start reports unknown waste', coldRecord.invalidChars === null, cold
 check('cold start emits no token estimate', coldRecord.estInvalidTokens === undefined, coldRecord.estInvalidTokens)
 check('cold start still reports real hit rate', coldRecord.hitRate === 0.9, coldRecord.hitRate)
 
+console.log('provider/model switch')
+{
+  const h = makeCtx()
+  apply(h.ctx, CONFIG)
+  const base = request({ sessionId: 'switch' })
+  await drive(h, base, chunks)
+  // Same session, same system + tools + history; only the route changes. The
+  // new route has no cached copy, so this is a cold read, not an append.
+  const switched = await record(h, { ...base, provider: 'other-provider', model: 'other-model' }, chunks)
+  check('route switch classified as model', switched.kind === 'model', switched.kind)
+  check('route switch bills whole prompt as invalid', switched.invalidChars === switched.promptChars && switched.reuseChars === 0, switched)
+  check('route switch uses divergeAt -1', switched.divergeAt === -1, switched.divergeAt)
+  // Back on the old route, the lane must still compare against its own prompt.
+  const back = await record(h, base, chunks)
+  check('returning to the old route is same', back.kind === 'same' && back.invalidChars === 0, back)
+}
+
 console.log('append vs rewrite')
 // Object key order must not count as a cache break. Tool order DOES count: the
 // adapter serialises the array in order, so reordering changes the prompt bytes.

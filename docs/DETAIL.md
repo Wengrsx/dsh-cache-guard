@@ -30,6 +30,7 @@ DeepSeek 的缓存按**前缀精确匹配**，以 64 token 为落盘粒度。服
 | `rewrite` | 历史中途被改写/插入/截断 | 从断点起全部失效 |
 | `tools` | 工具 schema 变了 | system 仍可复用，tools 起失效 |
 | `system` | system prompt 变了 | 整段前缀失效 |
+| `model` | provider/model 变了（会话内切换路由） | 新路由没有该前缀的缓存，整段冷启动 |
 
 `reuseChars` 是可复用字符数，`invalidChars` 是**本该命中却被打破**的字符数，`newChars` 是首次进入上下文、本来就不可能命中的字符数。
 
@@ -44,7 +45,7 @@ DeepSeek 的缓存按**前缀精确匹配**，以 64 token 为落盘粒度。服
 | 字段 | 含义 |
 |---|---|
 | `kind` | 上表的分类 |
-| `divergeAt` | 分叉段位：`0`=system，`1`=tools，`2`=history，`null`=无基线或完全一致 |
+| `divergeAt` | 分叉段位：`-1`=provider/model（整段冷启动），`0`=system，`1`=tools，`2`=history，`null`=无基线或完全一致 |
 | `reuseChars` | 可命中缓存的字符数 |
 | `invalidChars` | 本该命中却被打破的字符数 |
 | `newChars` | 首次进入上下文、本来就无法命中的字符数 |
@@ -277,20 +278,22 @@ lane 在**流结束时**更新，不在请求发起时。否则两个背靠背�
 - 指纹计算与历史长度近似线性：2,000 条消息约 5ms，不随历史增长出现平方级退化。
 - 500 次请求、100 个会话约 0.6 秒，内存受 `maxLanesPerSession` 与 `laneTtlMinutes` 约束。
 - 回退基线只接受**历史逐字相同**的情形。历史只是相似时说明该 system 的前一条已被淘汰，此时报 `first` 而不是猜一个 `system` 改写。
+- provider/model 变化只在**同一 session 的同一 system lane**内被识别为 `model`。跨 session 不比较；路由与 system 同时变化时按 `model` 记（两者都使整段前缀失效）。
 - usage 字段名与当前 provider 不匹配时（例如只有 `prompt_cache_hit_tokens`），`hitRate` 为 `undefined`。这是有意的静默，不是漏记。
 
 ## 自检与回放
 
-六套测试共 208 项，用 DSH 自带的 Electron 作为 Node 运行时执行：
+七套测试共 238 项，用 DSH 自带的 Electron 作为 Node 运行时执行：
 
 ```powershell
 $env:ELECTRON_RUN_AS_NODE = '1'
-& $env:DSH_NODE_EXECUTABLE test.mjs         # 57 项：分类与量纲
+& $env:DSH_NODE_EXECUTABLE test.mjs         # 72 项：分类与量纲
 & $env:DSH_NODE_EXECUTABLE adversarial.mjs  # 21 项：边界语义
-& $env:DSH_NODE_EXECUTABLE regression.mjs   # 31 项：请求形态与故障隔离
-& $env:DSH_NODE_EXECUTABLE replay-test.mjs  # 27 项：汇总与剔除规则
+& $env:DSH_NODE_EXECUTABLE regression.mjs   # 35 项：请求形态与故障隔离
+& $env:DSH_NODE_EXECUTABLE replay-test.mjs  # 29 项：汇总与剔除规则
 & $env:DSH_NODE_EXECUTABLE invariants.mjs   # 50 项：守恒律与一致性
 & $env:DSH_NODE_EXECUTABLE drift-test.mjs   # 22 项：工具漂移诊断
+& $env:DSH_NODE_EXECUTABLE session-test.mjs # 9 项：会话指纹与并发比对
 ```
 
 `invariants.mjs` 断言的是不依赖具体用例的恒等式，改动核心逻辑后应当先跑它：
@@ -298,7 +301,7 @@ $env:ELECTRON_RUN_AS_NODE = '1'
 - `reuseChars + invalidChars + newChars === promptChars`，且三者非负
 - `chars.system + chars.tools + chars.history === promptChars`
 - `estInvalidTokens <= promptChars`
-- `kind` 与 `divergeAt` 的对应关系（`same`→`null`，`system`→`0`，`tools`→`1`，`append`→`2`）
+- `kind` 与 `divergeAt` 的对应关系（`same`→`null`，`system`→`0`，`tools`→`1`，`append`→`2`，`model`→`-1`）
 - `hitRate` 落在 `[0, 1]`，负值或 `NaN` 用量不产出比值
 
 汇总已有日志：

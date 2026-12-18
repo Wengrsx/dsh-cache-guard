@@ -252,6 +252,7 @@ function prefixOf(options, config) {
       chars: historyMessages.reduce((total, message) => total + message.chars, 0),
       messages: historyMessages,
     },
+    route: `${options?.provider ?? ''}:${options?.model ?? ''}`,
   }
 }
 
@@ -279,8 +280,15 @@ function commonPrefixMessages(previous, next) {
  * editing one character of the system prompt throws all of it away.
  */
 function compare(previous, next) {
-  if (SEG_KEYS.every((key) => previous[key].digest === next[key].digest)) {
+  if (SEG_KEYS.every((key) => previous[key].digest === next[key].digest)
+    && previous.route === next.route) {
     return { kind: 'same', divergeAt: null, changed: null, reuseChars: promptCharsOf(next), invalidChars: 0, newChars: 0 }
+  }
+
+  // A different provider/model has no cached copy of this prefix even when the
+  // bytes are identical, so the whole prompt is a cold read on the new route.
+  if (previous.route !== next.route) {
+    return { kind: 'model', divergeAt: -1, changed: 'model', reuseChars: 0, invalidChars: promptCharsOf(next), newChars: 0 }
   }
 
   // A rewritten system prompt invalidates every token after it, tools included.
@@ -381,23 +389,50 @@ function tokensFor(chars, charsPerToken) {
   return Math.round(chars / charsPerToken)
 }
 
+/** Key one baseline lane: the same system text on the same provider route. */
+function laneKeyOf(prefix) {
+  // A prefix cache belongs to one provider route: identical bytes sent to a
+  // different provider/model have no cached copy to hit. Keeping route in the
+  // key preserves each route's own baseline, so switching away and back does
+  // not lose the old comparison point.
+  return `${prefix.system.digest}\u0000${prefix.route}`
+}
+
 /**
  * Pick what to compare against.
  *
- * Lanes are keyed by system fingerprint, because a rewritten system prompt
- * invalidates the entire prefix and must be reported as such. Within one
- * session the agent may also interleave small side requests (titles, summaries)
- * carrying a different system prompt; those must not be blamed on the agent's
- * prefix. An unknown system fingerprint is therefore compared against the lane
- * whose latest prompt shares the most leading history, which is the closest
- * thing to "what this process last sent".
+ * Lanes are keyed by system fingerprint and provider route, because a rewritten
+ * system prompt or a provider/model switch invalidates the whole prefix and must
+ * be reported as such. Within one session the agent may also interleave small
+ * side requests (titles, summaries) carrying a different system prompt; those
+ * must not be blamed on the agent's prefix. An unknown lane is therefore
+ * compared against:
+ *
+ * - first, a lane with the same system fingerprint whose history is a prefix
+ *   of the new one: that is a provider/model switch, possibly with appended
+ *   history, and `compare` reports it as `model`;
+ * - otherwise, a lane with identical history: that is a system rewrite and
+ *   `compare` reports it as `system`;
+ * - otherwise there is no trustworthy baseline and the answer is `first`.
  */
 function laneFor(lanes, sessionKey, prefix, config, now) {
   const bySession = lanes.get(sessionKey) ?? new Map()
   lanes.set(sessionKey, bySession)
 
-  const exact = bySession.get(prefix.system.digest)
+  const exact = bySession.get(laneKeyOf(prefix))
   if (exact !== undefined) return { previous: exact.prefix }
+
+  let sameSystem
+  for (const candidate of bySession.values()) {
+    if (candidate.prefix.system.digest !== prefix.system.digest) continue
+    const shared = commonPrefixMessages(candidate.prefix.history, prefix.history)
+    // The candidate's whole history must survive at its head; a same-system
+    // lane whose history diverged is a different conversation state, not a
+    // baseline for this request.
+    if (shared !== candidate.prefix.history.messages.length) continue
+    if (sameSystem === undefined || shared > sameSystem.shared) sameSystem = { shared, prefix: candidate.prefix }
+  }
+  if (sameSystem !== undefined) return { previous: sameSystem.prefix }
 
   let nearest
   for (const candidate of bySession.values()) {
@@ -419,21 +454,22 @@ function laneFor(lanes, sessionKey, prefix, config, now) {
 
 /**
  * Remember one lane and keep the session's map bounded. Every distinct system
- * prompt starts a lane, so an agent that varies its system text would otherwise
- * grow this map without limit in a long-lived session.
+ * prompt (and provider route) starts a lane, so an agent that varies its system
+ * text would otherwise grow this map without limit in a long-lived session.
  */
 function rememberLane(bySession, prefix, config, now) {
-  bySession.set(prefix.system.digest, { prefix, at: now })
+  const key = laneKeyOf(prefix)
+  bySession.set(key, { prefix, at: now })
   if (bySession.size <= config.maxLanesPerSession) return
   let oldestKey
   let oldestAt = Infinity
-  for (const [key, lane] of bySession) {
+  for (const [entryKey, lane] of bySession) {
     if (lane.at < oldestAt) {
       oldestAt = lane.at
-      oldestKey = key
+      oldestKey = entryKey
     }
   }
-  if (oldestKey !== undefined && oldestKey !== prefix.system.digest) bySession.delete(oldestKey)
+  if (oldestKey !== undefined && oldestKey !== key) bySession.delete(oldestKey)
 }
 
 /**

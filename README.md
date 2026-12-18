@@ -27,6 +27,7 @@ DeepSeek 的前缀缓存按字节精确匹配，可复用的范围终止于第�
 | `rewrite` | 历史中途被改写、插入或截断 | 从断点起全部失效 |
 | `tools` | 工具 schema 变了 | system 仍可复用，tools 起失效 |
 | `system` | system prompt 变了 | 整段前缀失效 |
+| `model` | 会话内切换了 provider/model | 新路由没有缓存，整段冷启动 |
 | `first` | 本进程首次见到此前缀 | 无法测量 |
 
 **2. 被打掉了多少**
